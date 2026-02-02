@@ -1,0 +1,64 @@
+id: taxi_etl
+namespace: de_zoomcamp
+
+description: |
+  ETL pipeline for NYC Taxi data (Yellow and Green).
+  Downloads CSV files from DataTalksClub GitHub repository.
+
+inputs:
+  - id: taxi
+    type: SELECT
+    displayName: Taxi Type
+    description: Select yellow or green taxi data
+    values:
+      - yellow
+      - green
+    defaults: yellow
+
+  - id: year
+    type: STRING
+    displayName: Year
+    description: Year of the data (e.g., 2020, 2021)
+    defaults: "2020"
+
+  - id: month
+    type: STRING
+    displayName: Month
+    description: Month of the data (01-12)
+    defaults: "01"
+
+variables:
+  file: "{{inputs.taxi}}_tripdata_{{inputs.year}}-{{inputs.month}}.csv"
+  file_gz: "{{inputs.taxi}}_tripdata_{{inputs.year}}-{{inputs.month}}.csv.gz"
+
+tasks:
+  - id: extract
+    type: io.kestra.plugin.core.http.Download
+    description: Download compressed CSV file from GitHub
+    uri: "https://github.com/DataTalksClub/nyc-tlc-data/releases/download/{{inputs.taxi}}/{{render(vars.file_gz)}}"
+
+  - id: decompress
+    type: io.kestra.plugin.compress.ArchiveDecompress
+    description: Decompress the gzip file
+    algorithm: GZIP
+    from: "{{outputs.extract.uri}}"
+
+  - id: log_file_info
+    type: io.kestra.plugin.core.log.Log
+    description: Log file information
+    message: |
+      Downloaded and decompressed: {{render(vars.file)}}
+      Taxi type: {{inputs.taxi}}
+      Year: {{inputs.year}}
+      Month: {{inputs.month}}
+
+triggers:
+  - id: monthly_schedule
+    type: io.kestra.plugin.core.trigger.Schedule
+    description: Run on the first day of each month
+    cron: "0 0 1 * *"
+    timezone: America/New_York
+    inputs:
+      taxi: yellow
+      year: "{{ trigger.date | dateAdd(-1, 'MONTHS') | date('yyyy') }}"
+      month: "{{ trigger.date | dateAdd(-1, 'MONTHS') | date('MM') }}"
